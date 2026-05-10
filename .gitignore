@@ -1,0 +1,12 @@
+.godot/
+.import/
+export.cfg
+export_presets.cfg
+
+# macOS
+.DS_Store
+
+# Generated local files
+*.tmp
+*.log
+logs/
