@@ -18,6 +18,8 @@ const TEXT_COLOR := Color(0.90, 0.92, 0.95)
 const MUTED_TEXT_COLOR := Color(0.58, 0.63, 0.70)
 const PANEL_COLOR := Color(0.085, 0.095, 0.115)
 const WARNING_COLOR := Color(1.00, 0.42, 0.42)
+const ASSET_ROOT := "res://assets/vendor/Tetris_Asset_Pack"
+const BITBYBIT_FONT_PATH := "res://assets/fonts/bitbybit/bitByBit.ttf"
 
 const PIECE_TYPES: Array[String] = ["I", "J", "L", "O", "S", "T", "Z"]
 const PIECE_COLORS := {
@@ -29,6 +31,33 @@ const PIECE_COLORS := {
 	"T": Color(0.70, 0.40, 0.95),
 	"Z": Color(0.94, 0.30, 0.32),
 }
+const BLOCK_TEXTURE_PATHS := {
+	"I": ASSET_ROOT + "/blocks/purple_block/purple_block.png",
+	"J": ASSET_ROOT + "/blocks/pink_block/pink_block.png",
+	"L": ASSET_ROOT + "/blocks/green_block/green_block.png",
+	"O": ASSET_ROOT + "/blocks/red_block/red_block.png",
+	"S": ASSET_ROOT + "/blocks/yellow_block/yellow_block.png",
+	"T": ASSET_ROOT + "/blocks/blue_block/blue_block.png",
+	"Z": ASSET_ROOT + "/blocks/cyan_block/cyan_block.png",
+}
+const SOUND_PATHS := {
+	"click": ASSET_ROOT + "/sound/click.mp3",
+	"drop": ASSET_ROOT + "/sound/drop.mp3",
+	"game_over": ASSET_ROOT + "/sound/game_over.mp3",
+	"hold": ASSET_ROOT + "/sound/hold.mp3",
+	"no_hold": ASSET_ROOT + "/sound/no_hold.mp3",
+	"rotation": ASSET_ROOT + "/sound/rotation.mp3",
+	"line_clear": ASSET_ROOT + "/sound/line_clear.mp3",
+	"tetris_clear": ASSET_ROOT + "/sound/tetris_clear.mp3",
+}
+const BACKGROUND_TEXTURE_PATH := ASSET_ROOT + "/background/background.png"
+const BACKGROUND_CIRCLES_TEXTURE_PATH := ASSET_ROOT + "/background/circles.png"
+const GRID_TEXTURE_PATH := ASSET_ROOT + "/UI/grid/grid.png"
+const BOARD_BORDER_TEXTURE_PATH := ASSET_ROOT + "/UI/border/border.png"
+const HOLD_PANEL_TEXTURE_PATH := ASSET_ROOT + "/UI/hold/hold.png"
+const NEXT_PANEL_TEXTURE_PATH := ASSET_ROOT + "/UI/next/next.png"
+const PAUSE_TEXTURE_PATH := ASSET_ROOT + "/UI/controls/pause.png"
+const MUSIC_PATH := ASSET_ROOT + "/music/Type A.mp3"
 const BASE_PIECE_CELLS := {
 	"I": [Vector2i(-2, 0), Vector2i(-1, 0), Vector2i(0, 0), Vector2i(1, 0)],
 	"J": [Vector2i(-1, 0), Vector2i(0, 0), Vector2i(1, 0), Vector2i(-1, 1)],
@@ -63,9 +92,23 @@ var horizontal_repeat_timer := 0.0
 var soft_drop_timer := 0.0
 var is_game_over := false
 var is_paused := false
+var ui_font: Font
+var block_textures: Dictionary = {}
+var background_texture: Texture2D
+var background_circles_texture: Texture2D
+var grid_texture: Texture2D
+var board_border_texture: Texture2D
+var hold_panel_texture: Texture2D
+var next_panel_texture: Texture2D
+var pause_texture: Texture2D
+var audio_players: Dictionary = {}
+var music_player: AudioStreamPlayer
 
 
 func _ready() -> void:
+	_load_assets()
+	if not _is_headless_run():
+		_setup_audio()
 	_start_new_game()
 
 
@@ -90,6 +133,18 @@ func _process(delta: float) -> void:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_RESIZED:
 		queue_redraw()
+
+
+func _exit_tree() -> void:
+	if music_player != null:
+		music_player.stop()
+		music_player.stream = null
+	for player in audio_players.values():
+		var audio_player := player as AudioStreamPlayer
+		if audio_player != null:
+			audio_player.stop()
+			audio_player.stream = null
+	audio_players.clear()
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -171,13 +226,14 @@ func _spawn_next_piece() -> void:
 	_fill_next_queue()
 
 	if not _is_position_valid(current_position, current_rotation):
-		is_game_over = true
+		_trigger_game_over()
 
 	queue_redraw()
 
 
 func _hold_current_piece() -> void:
 	if not can_hold:
+		_play_sound("no_hold")
 		return
 
 	if hold_piece.is_empty():
@@ -192,9 +248,10 @@ func _hold_current_piece() -> void:
 		fall_timer = 0.0
 		lock_timer = 0.0
 		if not _is_position_valid(current_position, current_rotation):
-			is_game_over = true
+			_trigger_game_over()
 
 	can_hold = false
+	_play_sound("hold")
 	queue_redraw()
 
 
@@ -247,6 +304,7 @@ func _move_piece(delta: Vector2i) -> bool:
 	current_position += delta
 	if delta.y == 0:
 		lock_timer = 0.0
+		_play_sound("click")
 	queue_redraw()
 	return true
 
@@ -274,6 +332,7 @@ func _rotate_piece(direction: int) -> void:
 			current_position += kick
 			current_rotation = next_rotation
 			lock_timer = 0.0
+			_play_sound("rotation")
 			queue_redraw()
 			return
 
@@ -285,13 +344,14 @@ func _hard_drop() -> void:
 		dropped_rows += 1
 
 	score += dropped_rows * HARD_DROP_POINTS
+	_play_sound("drop")
 	_lock_piece()
 
 
 func _lock_piece() -> void:
 	for cell in _current_piece_cells():
 		if cell.y < 0:
-			is_game_over = true
+			_trigger_game_over()
 			queue_redraw()
 			return
 		board[cell.y][cell.x] = current_piece
@@ -301,6 +361,7 @@ func _lock_piece() -> void:
 		lines_cleared += cleared_count
 		score += LINE_CLEAR_SCORES[cleared_count] * level
 		level = int(lines_cleared / 10.0) + 1
+		_play_sound("tetris_clear" if cleared_count == 4 else "line_clear")
 
 	_spawn_next_piece()
 
@@ -373,6 +434,80 @@ func _piece_offsets(piece_type: String, piece_rotation: int) -> Array[Vector2i]:
 	return offsets
 
 
+func _load_assets() -> void:
+	ui_font = get_theme_default_font()
+	if ResourceLoader.exists(BITBYBIT_FONT_PATH):
+		var loaded_font := load(BITBYBIT_FONT_PATH) as Font
+		if loaded_font != null:
+			ui_font = loaded_font
+
+	for piece_type in PIECE_TYPES:
+		block_textures[piece_type] = _load_texture(BLOCK_TEXTURE_PATHS[piece_type])
+
+	background_texture = _load_texture(BACKGROUND_TEXTURE_PATH)
+	background_circles_texture = _load_texture(BACKGROUND_CIRCLES_TEXTURE_PATH)
+	grid_texture = _load_texture(GRID_TEXTURE_PATH)
+	board_border_texture = _load_texture(BOARD_BORDER_TEXTURE_PATH)
+	hold_panel_texture = _load_texture(HOLD_PANEL_TEXTURE_PATH)
+	next_panel_texture = _load_texture(NEXT_PANEL_TEXTURE_PATH)
+	pause_texture = _load_texture(PAUSE_TEXTURE_PATH)
+
+
+func _load_texture(path: String) -> Texture2D:
+	if not ResourceLoader.exists(path):
+		return null
+	return load(path) as Texture2D
+
+
+func _setup_audio() -> void:
+	for sound_name in SOUND_PATHS:
+		var stream := load(SOUND_PATHS[sound_name]) as AudioStream
+		if stream == null:
+			continue
+
+		var player := AudioStreamPlayer.new()
+		player.stream = stream
+		player.volume_db = -6.0
+		add_child(player)
+		audio_players[sound_name] = player
+
+	var music_stream := load(MUSIC_PATH) as AudioStream
+	if music_stream == null:
+		return
+
+	music_player = AudioStreamPlayer.new()
+	music_player.stream = music_stream
+	music_player.volume_db = -18.0
+	add_child(music_player)
+
+
+func _start_music() -> void:
+	if _is_headless_run() or music_player == null or music_player.playing:
+		return
+	music_player.play()
+
+
+func _play_sound(sound_name: String) -> void:
+	if _is_headless_run():
+		return
+	var player := audio_players.get(sound_name) as AudioStreamPlayer
+	if player == null:
+		return
+	player.stop()
+	player.play()
+
+
+func _trigger_game_over() -> void:
+	if is_game_over:
+		return
+	is_game_over = true
+	_play_sound("game_over")
+
+
+func _is_headless_run() -> bool:
+	return DisplayServer.get_name() == "headless"
+
+
 func _fall_interval() -> float:
 	return max(0.08, 0.80 - float(level - 1) * 0.065)
 
@@ -384,24 +519,33 @@ func _draw() -> void:
 	var board_size := Vector2(BOARD_COLUMNS * cell_size, BOARD_ROWS * cell_size)
 	var panel_origin := Vector2(board_origin.x + board_size.x + 44.0, board_origin.y)
 	var side_cell_size: float = max(16.0, floor(cell_size * 0.55))
-	var font := get_theme_default_font()
 
-	draw_rect(Rect2(Vector2.ZERO, get_size()), BACKGROUND_COLOR, true)
+	_draw_background()
 	_draw_board(board_origin, cell_size)
 	_draw_locked_cells(board_origin, cell_size)
 
 	if not current_piece.is_empty():
-		_draw_piece_cells(_ghost_piece_cells(), GHOST_COLOR, board_origin, cell_size, false)
-		_draw_piece_cells(_current_piece_cells(), PIECE_COLORS[current_piece], board_origin, cell_size, true)
+		_draw_piece_cells(_ghost_piece_cells(), current_piece, GHOST_COLOR, board_origin, cell_size, false)
+		_draw_piece_cells(_current_piece_cells(), current_piece, Color.WHITE, board_origin, cell_size, true)
 
-	_draw_text_panel(font, panel_origin)
-	_draw_hold_panel(font, panel_origin + Vector2(0.0, 228.0), side_cell_size)
-	_draw_next_panel(font, panel_origin + Vector2(160.0, 228.0), side_cell_size)
+	_draw_text_panel(ui_font, panel_origin)
+	_draw_hold_panel(ui_font, panel_origin + Vector2(0.0, 228.0), side_cell_size)
+	_draw_next_panel(ui_font, panel_origin + Vector2(160.0, 228.0), side_cell_size)
 
 	if is_paused:
-		_draw_center_overlay(font, "Paused", "Press P to resume")
+		_draw_center_overlay(ui_font, "Paused", "Press P to resume")
 	elif is_game_over:
-		_draw_center_overlay(font, "Game Over", "Press R to restart")
+		_draw_center_overlay(ui_font, "Game Over", "Press R to restart")
+
+
+func _draw_background() -> void:
+	var viewport_size: Vector2 = get_size()
+	draw_rect(Rect2(Vector2.ZERO, viewport_size), BACKGROUND_COLOR, true)
+
+	if background_texture != null:
+		draw_texture_rect(background_texture, Rect2(Vector2.ZERO, viewport_size), false, Color(0.85, 0.90, 1.0, 0.28))
+	if background_circles_texture != null:
+		draw_texture_rect(background_circles_texture, Rect2(Vector2.ZERO, viewport_size), false, Color(0.72, 0.80, 1.0, 0.18))
 
 
 func _board_layout() -> Dictionary:
@@ -422,15 +566,32 @@ func _board_layout() -> Dictionary:
 func _draw_board(board_origin: Vector2, cell_size: float) -> void:
 	var board_size := Vector2(BOARD_COLUMNS * cell_size, BOARD_ROWS * cell_size)
 	draw_rect(Rect2(board_origin, board_size), BOARD_COLOR, true)
-	draw_rect(Rect2(board_origin - Vector2(2.0, 2.0), board_size + Vector2(4.0, 4.0)), GRID_COLOR, false, 2.0)
 
-	for column in range(BOARD_COLUMNS + 1):
-		var x: float = board_origin.x + column * cell_size
-		draw_line(Vector2(x, board_origin.y), Vector2(x, board_origin.y + board_size.y), GRID_COLOR, 1.0)
+	if grid_texture != null:
+		for row in range(BOARD_ROWS):
+			for column in range(BOARD_COLUMNS):
+				var grid_rect := Rect2(
+					board_origin + Vector2(column * cell_size, row * cell_size),
+					Vector2(cell_size, cell_size)
+				)
+				draw_texture_rect(grid_texture, grid_rect, false, Color(1.0, 1.0, 1.0, 0.24))
+	else:
+		for column in range(BOARD_COLUMNS + 1):
+			var x: float = board_origin.x + column * cell_size
+			draw_line(Vector2(x, board_origin.y), Vector2(x, board_origin.y + board_size.y), GRID_COLOR, 1.0)
 
-	for row in range(BOARD_ROWS + 1):
-		var y: float = board_origin.y + row * cell_size
-		draw_line(Vector2(board_origin.x, y), Vector2(board_origin.x + board_size.x, y), GRID_COLOR, 1.0)
+		for row in range(BOARD_ROWS + 1):
+			var y: float = board_origin.y + row * cell_size
+			draw_line(Vector2(board_origin.x, y), Vector2(board_origin.x + board_size.x, y), GRID_COLOR, 1.0)
+
+	if board_border_texture != null:
+		var border_rect := Rect2(
+			board_origin - Vector2(cell_size * 0.5, cell_size * 0.5),
+			board_size + Vector2(cell_size, cell_size)
+		)
+		draw_texture_rect(board_border_texture, border_rect, false)
+	else:
+		draw_rect(Rect2(board_origin - Vector2(2.0, 2.0), board_size + Vector2(4.0, 4.0)), GRID_COLOR, false, 2.0)
 
 
 func _draw_locked_cells(board_origin: Vector2, cell_size: float) -> void:
@@ -439,21 +600,28 @@ func _draw_locked_cells(board_origin: Vector2, cell_size: float) -> void:
 			var piece_type := String(board[row][column])
 			if piece_type.is_empty():
 				continue
-			_draw_cell(Vector2i(column, row), PIECE_COLORS[piece_type], board_origin, cell_size, true)
+			_draw_cell(Vector2i(column, row), piece_type, Color.WHITE, board_origin, cell_size, true)
 
 
-func _draw_piece_cells(cells: Array[Vector2i], color: Color, board_origin: Vector2, cell_size: float, outlined: bool) -> void:
+func _draw_piece_cells(cells: Array[Vector2i], piece_type: String, tint: Color, board_origin: Vector2, cell_size: float, outlined: bool) -> void:
 	for cell in cells:
 		if cell.y >= 0:
-			_draw_cell(cell, color, board_origin, cell_size, outlined)
+			_draw_cell(cell, piece_type, tint, board_origin, cell_size, outlined)
 
 
-func _draw_cell(cell: Vector2i, color: Color, board_origin: Vector2, cell_size: float, outlined: bool) -> void:
+func _draw_cell(cell: Vector2i, piece_type: String, tint: Color, board_origin: Vector2, cell_size: float, outlined: bool) -> void:
 	var cell_position := board_origin + Vector2(cell) * cell_size
-	var cell_rect := Rect2(cell_position + Vector2(2.0, 2.0), Vector2(cell_size - 4.0, cell_size - 4.0))
-	draw_rect(cell_rect, color, true)
-	if outlined:
-		draw_rect(cell_rect, color.lightened(0.35), false, 2.0)
+	var cell_rect := Rect2(cell_position, Vector2(cell_size, cell_size))
+	var texture := block_textures.get(piece_type) as Texture2D
+
+	if texture != null:
+		draw_texture_rect(texture, cell_rect, false, tint)
+	else:
+		var fallback_color: Color = PIECE_COLORS[piece_type]
+		fallback_color.a = tint.a
+		draw_rect(cell_rect.grow(-2.0), fallback_color, true)
+		if outlined:
+			draw_rect(cell_rect.grow(-2.0), fallback_color.lightened(0.35), false, 2.0)
 
 
 func _draw_text_panel(font: Font, panel_origin: Vector2) -> void:
@@ -481,6 +649,8 @@ func _draw_hold_panel(font: Font, origin: Vector2, cell_size: float) -> void:
 
 func _draw_next_panel(font: Font, origin: Vector2, cell_size: float) -> void:
 	draw_string(font, origin, "Next", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 16, MUTED_TEXT_COLOR)
+	if next_panel_texture != null:
+		draw_texture_rect(next_panel_texture, Rect2(origin + Vector2(-8.0, 18.0), Vector2(136.0, 356.0)), false, Color(1.0, 1.0, 1.0, 0.82))
 	for index in range(PREVIEW_COUNT):
 		if index < next_queue.size():
 			_draw_mini_piece(next_queue[index], origin + Vector2(28.0, 32.0 + index * 66.0), cell_size)
@@ -489,11 +659,14 @@ func _draw_next_panel(font: Font, origin: Vector2, cell_size: float) -> void:
 func _draw_mini_panel(font: Font, origin: Vector2, label: String, piece_type: String, cell_size: float) -> void:
 	draw_string(font, origin, label, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 16, MUTED_TEXT_COLOR)
 	var panel_rect := Rect2(origin + Vector2(0.0, 20.0), Vector2(120.0, 92.0))
-	draw_rect(panel_rect, PANEL_COLOR, true)
-	draw_rect(panel_rect, GRID_COLOR, false, 1.0)
+	if hold_panel_texture != null:
+		draw_texture_rect(hold_panel_texture, Rect2(origin + Vector2(-8.0, 18.0), Vector2(136.0, 136.0)), false)
+	else:
+		draw_rect(panel_rect, PANEL_COLOR, true)
+		draw_rect(panel_rect, GRID_COLOR, false, 1.0)
 
 	if not piece_type.is_empty():
-		_draw_mini_piece(piece_type, origin + Vector2(58.0, 54.0), cell_size)
+		_draw_mini_piece(piece_type, origin + Vector2(58.0, 72.0), cell_size)
 
 
 func _draw_mini_piece(piece_type: String, origin: Vector2, cell_size: float) -> void:
@@ -507,8 +680,12 @@ func _draw_mini_piece(piece_type: String, origin: Vector2, cell_size: float) -> 
 	for offset in offsets:
 		var cell_position := origin + Vector2(offset) * cell_size - center_offset
 		var rect := Rect2(cell_position + Vector2(1.0, 1.0), Vector2(cell_size - 2.0, cell_size - 2.0))
-		draw_rect(rect, PIECE_COLORS[piece_type], true)
-		draw_rect(rect, PIECE_COLORS[piece_type].lightened(0.35), false, 1.0)
+		var texture := block_textures.get(piece_type) as Texture2D
+		if texture != null:
+			draw_texture_rect(texture, rect, false)
+		else:
+			draw_rect(rect, PIECE_COLORS[piece_type], true)
+			draw_rect(rect, PIECE_COLORS[piece_type].lightened(0.35), false, 1.0)
 
 
 func _piece_bounds(cells: Array[Vector2i]) -> Rect2i:
@@ -526,6 +703,9 @@ func _draw_center_overlay(font: Font, title: String, subtitle: String) -> void:
 	var viewport_size: Vector2 = get_size()
 	var overlay_rect := Rect2(Vector2.ZERO, viewport_size)
 	draw_rect(overlay_rect, Color(0.02, 0.025, 0.03, 0.72), true)
+	if is_paused and pause_texture != null:
+		var pause_rect := Rect2((viewport_size - Vector2(100.0, 56.0)) * 0.5 - Vector2(0.0, 94.0), Vector2(100.0, 56.0))
+		draw_texture_rect(pause_texture, pause_rect, false)
 
 	var title_size := font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 48)
 	var subtitle_size := font.get_string_size(subtitle, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 20)

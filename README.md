@@ -8,6 +8,7 @@ A slow-build Godot 4 project for exploring a Tetris-inspired roguelike.
 - Playable core Tetris prototype.
 - Seven tetrominoes with seven-bag randomization.
 - Movement, rotation, soft drop, hard drop, hold, ghost piece, next queue, lock delay, line clears, score, level, pause, and restart.
+- Imported placeholder visual/audio assets and bitByBit_ pixel font.
 
 ## Running Locally
 
@@ -60,6 +61,7 @@ Shared notes live in:
 
 - `docs/collaboration.md`
 - `docs/design-log.md`
+- `docs/assets.md`
 
 ## Near-Term Questions
 

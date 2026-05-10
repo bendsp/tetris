@@ -1,0 +1,19 @@
+[remap]
+
+importer="mp3"
+type="AudioStreamMP3"
+uid="uid://di2pafy7fth38"
+path="res://.godot/imported/Type A.mp3-676f42c3ef73480b7d277151a4756c25.mp3str"
+
+[deps]
+
+source_file="res://assets/vendor/Tetris_Asset_Pack/music/Type A.mp3"
+dest_files=["res://.godot/imported/Type A.mp3-676f42c3ef73480b7d277151a4756c25.mp3str"]
+
+[params]
+
+loop=false
+loop_offset=0
+bpm=0
+beat_count=0
+bar_beats=4

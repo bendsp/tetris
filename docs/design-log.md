@@ -20,6 +20,10 @@ The first playable layer is standard real-time Tetris: seven-bag pieces, line cl
 
 Rotations use a compact kick table that handles basic wall-adjacent rotation. We are not implementing full modern SRS behavior yet; that is a good later polish task if the core game needs it.
 
+### 2026-05-11: Bring in vendor assets without coupling the design to them
+
+The project now uses downloaded block, background, panel, sound, and font assets. They live under `assets/vendor/` and `assets/fonts/` so we can replace them later without changing the game rules.
+
 ## Open Questions
 
 - What does the player control moment to moment?

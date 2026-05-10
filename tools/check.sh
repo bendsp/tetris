@@ -9,6 +9,17 @@ echo "Godot version:"
 godot --version
 
 echo
+echo "Importing assets..."
+import_output="$(godot --headless --path . --import --quit 2>&1)"
+echo "$import_output"
+
+if grep -Eq "(SCRIPT ERROR|ERROR:|Debugger Break)" <<<"$import_output"; then
+	echo
+	echo "FAILED: Godot reported an error while importing assets."
+	exit 1
+fi
+
+echo
 echo "Checking project load and main scene..."
 check_output="$(
 	godot \

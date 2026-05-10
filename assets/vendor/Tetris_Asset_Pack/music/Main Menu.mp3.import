@@ -1,0 +1,19 @@
+[remap]
+
+importer="mp3"
+type="AudioStreamMP3"
+uid="uid://bqljs6m6pvjse"
+path="res://.godot/imported/Main Menu.mp3-a34ff87df34091be3cbef200115e030b.mp3str"
+
+[deps]
+
+source_file="res://assets/vendor/Tetris_Asset_Pack/music/Main Menu.mp3"
+dest_files=["res://.godot/imported/Main Menu.mp3-a34ff87df34091be3cbef200115e030b.mp3str"]
+
+[params]
+
+loop=false
+loop_offset=0
+bpm=0
+beat_count=0
+bar_beats=4
